@@ -95,6 +95,8 @@ En mode live, ce qui est installé dans le système disparaît au redémarrage :
 
 ## Reconstruire l'ISO
 
+La méthode complète, étape par étape, est dans le fichier texte [RECONSTRUIRE.txt](RECONSTRUIRE.txt) (aussi joint à la release).
+
 Les scripts utilisent des chemins fixes : le dépôt doit être dans `/workspace/azatoth` (ou adapte les chemins dans `build.sh`, `postsetup.sh` et `patch-mklive.py`). Il faut une machine Linux avec `sudo`, `python3`, `xorriso`, `sbsigntool`, `grub-mkstandalone`, et les binaires shim de Debian (`/usr/lib/shim/`).
 
 1. Récupère `void-mklive` et les outils xbps statiques :
@@ -147,6 +149,6 @@ Le script garde le démarrage BIOS/UEFI/hybride et les signatures Secure Boot ta
 
 **Secure Boot:** on the first boot with Secure Boot enabled, MokManager appears. Press Enter, then any key, choose **Enroll key from disk**, select `AZATOTH_EFI` then `ENROLL_THIS_KEY_IN_MOKMANAGER.cer`, then **Continue**, **Yes**, **Reboot**. Only once per PC.
 
-**Rebuild:** clone into `/workspace/azatoth`, get `void-mklive`, download `LFM3-1.7B-OPUS55-FRONTEND-CODER-heretic-Q4_K_M.gguf` from Hugging Face (`minas2025/LFM3-1.7B-OPUS55-FRONTEND-CODER-heretic-GGUF`) into `/tmp/azatoth-cache/`, put the llama.cpp binaries in `/tmp/azatoth-cache/llama-bin/`, put the signing keys in `/workspace/azatoth-keys/`, then run `build.sh`. For small changes, use `tools/remaster.sh` on the existing ISO.
+Full step-by-step method (French): [RECONSTRUIRE.txt](RECONSTRUIRE.txt). **Rebuild:** clone into `/workspace/azatoth`, get `void-mklive`, download `LFM3-1.7B-OPUS55-FRONTEND-CODER-heretic-Q4_K_M.gguf` from Hugging Face (`minas2025/LFM3-1.7B-OPUS55-FRONTEND-CODER-heretic-GGUF`) into `/tmp/azatoth-cache/`, put the llama.cpp binaries in `/tmp/azatoth-cache/llama-bin/`, put the signing keys in `/workspace/azatoth-keys/`, then run `build.sh`. For small changes, use `tools/remaster.sh` on the existing ISO.
 
 The private signing key is never published.

@@ -1,0 +1,279 @@
+RECONSTRUIRE AZATOTH 0.1.5 MINI (VERSION 2 GO)
+=============================================
+
+Ce fichier explique comment reconstruire l'ISO Azatoth 0.1.5 mini a partir de ce
+depot (https://github.com/balnel21/linux-ia-2go), et comment fabriquer une ISO
+modifiee plus rapidement avec tools/remaster.sh.
+
+ISO de reference : azatoth-0.1.5-mini.iso, 1 804 861 440 octets
+SHA-256          : 4b376406194e13f6c3e52f6d1bc15616c24eacdbc14b7e9c4e8cb22b95933be8
+
+Important : une reconstruction complete retelecharge les paquets Void, qui
+changent avec le temps. L'ISO obtenue peut donc etre differente octet par octet
+de l'ISO publiee, meme si le contenu est equivalent. Pour retrouver exactement
+l'ISO publiee, telecharge-la (MEGA en un fichier, ou GitHub en deux parties).
+
+
+SOMMAIRE
+--------
+  1. Machine necessaire
+  2. Recuperer les sources
+  3. Telecharger le modele d'IA
+  4. Recuperer llama.cpp (version b13853)
+  5. Preparer void-mklive et les outils xbps
+  6. Preparer la cle de signature Secure Boot
+  7. Lancer build.sh
+  8. Verifier l'ISO
+  9. Methode plus rapide : remaster.sh a partir d'une ISO existante
+ 10. Points a connaitre
+
+
+1. MACHINE NECESSAIRE
+---------------------
+- Un systeme Linux x86_64, de preference Void Linux. void-mklive fonctionne
+  aussi sur Debian (c'est la machine qui a servi a construire la 0.1.5), mais
+  son README precise qu'il n'est pas garanti hors de Void ni dans un conteneur.
+- Un acces root (sudo), un acces Internet, et au moins 20 Go d'espace disque
+  libre (paquets telecharges, systeme temporaire, modele, ISO).
+- Les scripts utilisent des chemins fixes :
+      /workspace/azatoth          les sources de ce depot
+      /workspace/azatoth-keys     les cles de signature
+      /tmp/void-mklive            void-mklive
+      /tmp/xbps-static            les outils xbps statiques
+      /tmp/azatoth-cache          le modele et llama.cpp
+      /workspace/livraison/azatoth-0.1.5-mini   l'ISO produite
+  Si tu utilises d'autres emplacements, adapte build.sh, postsetup.sh et
+  patch-mklive.py.
+
+Paquets a installer sur l'hote :
+
+  Debian / Ubuntu :
+      sudo apt update
+      sudo apt install git curl python3 xorriso squashfs-tools mtools \
+          dosfstools e2fsprogs grub-common grub-efi-amd64-bin \
+          sbsigntool shim-signed openssl tar xz-utils
+
+  Void Linux :
+      sudo xbps-install -S git curl python3 xorriso squashfs-tools mtools \
+          dosfstools e2fsprogs grub-x86_64-efi sbsigntool shim-signed openssl
+
+  (shim-signed fournit /usr/lib/shim/shimx64.efi.signed et mmx64.efi.signed,
+  le shim signe par Microsoft utilise pour le Secure Boot.)
+
+
+2. RECUPERER LES SOURCES
+------------------------
+      sudo mkdir -p /workspace
+      sudo chown "$USER" /workspace
+      git clone https://github.com/balnel21/linux-ia-2go.git /workspace/azatoth
+
+  Le dossier doit s'appeler /workspace/azatoth, car les scripts utilisent ce
+  chemin. Autre possibilite : l'archive azatoth-0.1.5-mini-sources.zip de la
+  release, a decompresser puis renommer en /workspace/azatoth.
+
+
+3. TELECHARGER LE MODELE D'IA
+-----------------------------
+  Modele : LFM3 1.7B Frontend Coder heretic, quantification Q4_K_M.
+  Depot Hugging Face : minas2025/LFM3-1.7B-OPUS55-FRONTEND-CODER-heretic-GGUF
+  Fichier : LFM3-1.7B-OPUS55-FRONTEND-CODER-heretic-Q4_K_M.gguf
+  Taille  : 1 099 627 264 octets
+  SHA-256 : 37f86749eaf117fc2a6ef800c29cb7ec3e4369d655d95eecb3ffe9e9e19d86cd
+
+      mkdir -p /tmp/azatoth-cache
+      curl -L -o /tmp/azatoth-cache/LFM3-1.7B-OPUS55-FRONTEND-CODER-heretic-Q4_K_M.gguf \
+        https://huggingface.co/minas2025/LFM3-1.7B-OPUS55-FRONTEND-CODER-heretic-GGUF/resolve/main/LFM3-1.7B-OPUS55-FRONTEND-CODER-heretic-Q4_K_M.gguf
+      sha256sum /tmp/azatoth-cache/LFM3-1.7B-OPUS55-FRONTEND-CODER-heretic-Q4_K_M.gguf
+
+  L'empreinte affichee doit etre celle ci-dessus. build.sh attend le modele
+  exactement a cet emplacement et sous ce nom, et le copie dans /models sur
+  l'ISO.
+
+
+4. RECUPERER LLAMA.CPP (VERSION B13853)
+--------------------------------------
+  La 0.1.5 utilise llama.cpp version 1.2.0-dev, build 13853 (commit 12994e6f6).
+  Les fichiers de l'ISO sont identiques a l'archive officielle
+  llama-b13853-bin-ubuntu-x64.tar.gz (verifie fichier par fichier).
+
+      cd /tmp/azatoth-cache
+      curl -L -o llama-b13853-bin-ubuntu-x64.tar.gz \
+        https://github.com/ggml-org/llama.cpp/releases/download/b13853/llama-b13853-bin-ubuntu-x64.tar.gz
+      sha256sum llama-b13853-bin-ubuntu-x64.tar.gz
+      # attendu : a417f71da0e3d65560db746ceec4d2ab83f6e015eff3b44fe2a5d1eb9eb6e164
+      tar -xzf llama-b13853-bin-ubuntu-x64.tar.gz
+      mv llama-b13853 llama-bin
+      ls llama-bin/llama-server llama-bin/libggml-cpu-*.so
+
+  postsetup.sh attend ce dossier : /tmp/azatoth-cache/llama-bin
+  Il y copie llama-server et les bibliotheques libllama*, libggml*, libmtmd*
+  et les moteurs CPU libggml-cpu-{x64,sse42,sandybridge,ivybridge,haswell,
+  piledriver,alderlake,icelake,skylakex,zen4}.so vers /opt/azatoth/llama.
+
+  Autre methode : compiler llama.cpp soi-meme depuis les sources au tag b13853
+  (cmake, avec les moteurs CPU dynamiques). Le resultat ne sera pas identique
+  octet par octet aux binaires officiels.
+
+
+5. PREPARER VOID-MKLIVE ET LES OUTILS XBPS
+-----------------------------------------
+      git clone https://github.com/void-linux/void-mklive.git /tmp/void-mklive
+
+  Sur Debian, il faut les outils xbps statiques (sur Void, xbps est deja la,
+  mais build.sh ajoute quand meme /tmp/xbps-static/usr/bin au PATH) :
+      mkdir -p /tmp/xbps-static
+      curl -L -o /tmp/xbps-static.tar.xz \
+        https://repo-default.voidlinux.org/static/xbps-static-latest.x86_64-musl.tar.xz
+      tar -xJf /tmp/xbps-static.tar.xz -C /tmp/xbps-static
+      ls /tmp/xbps-static/usr/bin/xbps-install
+
+
+6. PREPARER LA CLE DE SIGNATURE SECURE BOOT
+------------------------------------------
+  La signature est faite automatiquement pendant la construction :
+  - postsetup.sh signe le noyau linux-lts avec la cle MOK, prepare shim,
+    MokManager et un GRUB autonome signe pour l'installateur ;
+  - patch-mklive.py construit l'image de demarrage UEFI : shim signe par
+    Microsoft -> GRUB autonome signe par la cle MOK -> noyau signe.
+  Les deux scripts lisent :
+      /workspace/azatoth-keys/azatoth-mok.key                  (cle privee)
+      /workspace/azatoth-keys/azatoth-mok.crt                  (certificat PEM)
+      /workspace/azatoth-keys/ENROLL_THIS_KEY_IN_MOKMANAGER.cer (certificat DER)
+  et s'arretent si ces fichiers manquent.
+
+  a) Avec la cle d'origine de Jose
+     La cle privee n'est jamais publiee. Elle est gardee en prive par Jose.
+     Place les trois fichiers dans /workspace/azatoth-keys et protege la cle :
+         chmod 600 /workspace/azatoth-keys/azatoth-mok.key
+     Le certificat public du depot doit correspondre :
+         openssl x509 -in /workspace/azatoth-keys/azatoth-mok.crt -noout -fingerprint -sha256
+     attendu : 6D:3E:A7:E6:E0:9F:7E:43:21:32:C5:E9:5A:FF:51:07:87:B5:5B:9A:EC:F7:5F:EE:E4:FD:12:27:53:F0:E5:38
+
+  b) Avec sa propre cle MOK (quelqu'un d'autre que Jose)
+         sudo mkdir -p /workspace/azatoth-keys
+         sudo chown "$USER" /workspace/azatoth-keys
+         cd /workspace/azatoth-keys
+         openssl req -new -x509 -newkey rsa:2048 -nodes -days 3650 \
+             -subj "/CN=Ma cle MOK/" \
+             -keyout azatoth-mok.key -out azatoth-mok.crt
+         openssl x509 -in azatoth-mok.crt -outform DER \
+             -out ENROLL_THIS_KEY_IN_MOKMANAGER.cer
+         chmod 600 azatoth-mok.key
+     L'ISO demarrera avec Secure Boot, mais il faudra enregistrer CE nouveau
+     certificat dans MokManager (Enroll key from disk). Les correctifs signes
+     avec la cle d'origine de Jose ne seront pas acceptes par cette ISO, car
+     le certificat des correctifs est celui de Jose
+     (overlay/usr/share/azatoth/correctifs/azatoth-correctifs.pem).
+
+  c) Sans Secure Boot
+     Les scripts actuels exigent les cles : il n'y a pas d'option "sans
+     signature". Le plus simple est de creer une cle comme en b) : l'ISO
+     fonctionne aussi en BIOS et en UEFI sans Secure Boot. Pour une ISO
+     reellement non signee, il faudrait modifier postsetup.sh et
+     patch-mklive.py, et demarrer avec Secure Boot desactive.
+
+  Ne mets jamais la cle privee dans le depot, dans l'ISO ou dans une archive.
+
+
+7. LANCER BUILD.SH
+------------------
+      cd /workspace/azatoth
+      sudo ./build.sh
+
+  Ce que fait build.sh :
+  - copie /tmp/void-mklive dans /tmp/azatoth-mklive et applique patch-mklive.py ;
+  - lance mklive.sh : base Void minimale x86_64, noyau linux-lts, clavier fr,
+    locale fr_FR.UTF-8, utilisateur live "ia" avec connexion automatique,
+    compression xz, overlay de overlay/, puis postsetup.sh ;
+  - postsetup.sh copie l'interface web, copie llama.cpp, compile
+    azatoth-server et azatoth-view dans le chroot, signe pour le Secure Boot,
+    allege le systeme ;
+  - ecrit l'ISO et son .sha256 dans /workspace/livraison/azatoth-0.1.5-mini/.
+
+  Detail : a la fin, build.sh fait "sudo chown box:box" sur l'ISO. Si ton
+  utilisateur ne s'appelle pas "box", cette commande echoue alors que l'ISO est
+  deja construite. Remplace "box" par ton nom d'utilisateur dans build.sh, ou
+  rends-toi simplement proprietaire de l'ISO ensuite :
+      sudo chown "$USER" /workspace/livraison/azatoth-0.1.5-mini/azatoth-0.1.5-mini.iso
+
+
+8. VERIFIER L'ISO
+-----------------
+      cd /workspace/livraison/azatoth-0.1.5-mini
+      sha256sum azatoth-0.1.5-mini.iso
+      ls -l azatoth-0.1.5-mini.iso
+
+  Verifie ensuite que l'ISO demarre :
+  - en BIOS et en UEFI, par exemple dans une machine virtuelle (QEMU) ;
+  - en UEFI avec Secure Boot active : MokManager doit proposer d'enregistrer
+    le certificat (celui de Jose, ou le tien si tu as cree ta propre cle) ;
+  - que le panneau IA s'ouvre et repond.
+
+  Pour controler le contenu :
+      xorriso -osirrox on -indev azatoth-0.1.5-mini.iso -extract /models /tmp/verif-models
+      sha256sum /tmp/verif-models/*.gguf
+
+
+9. METHODE PLUS RAPIDE : REMASTER.SH
+------------------------------------
+  tools/remaster.sh fabrique une nouvelle ISO a partir d'une ISO existante,
+  sans retelecharger les paquets, sans le modele et sans llama.cpp. Il garde
+  le demarrage BIOS, UEFI et hybride USB, et les signatures Secure Boot tant
+  que le noyau, shim et GRUB ne changent pas.
+
+  Il faut : xorriso, squashfs-tools, e2fsprogs, et environ 3 fois la taille de
+  l'ISO + 3 Gio d'espace libre.
+
+  a) Obtenir l'ISO 0.1.5
+     - MEGA, en un seul fichier :
+       https://mega.nz/#!K1IUFRzQ!VHP8SPGVIqLHt1VRIwelji5XhvWXQiT25ny2-icxPb8
+     - GitHub, en deux parties, a recoller :
+       sh tools/assembler-azatoth-0.1.5-mini.sh
+     Puis verifier :
+       sha256sum azatoth-0.1.5-mini.iso
+
+  b) Integrer les correctifs de la 0.1.5
+     Le dossier overlay/ du depot contient deja les changements des trois
+     correctifs 0.1.5 (mecanisme de correctifs signes, icones IceWM,
+     zram + swap). Pour les integrer :
+         cd /workspace/azatoth
+         sudo tools/remaster.sh azatoth-0.1.5-mini.iso azatoth-0.1.5-correctifs.iso \
+             --overlay overlay
+     remaster.sh copie l'overlay sans conserver le proprietaire d'origine :
+     les fichiers systeme appartiennent a root, ce qui evite de casser sudo.
+
+     Autre facon, a partir des archives de correctifs :
+         mkdir -p /tmp/corr
+         for n in 00-mecanisme 01-icones-icewm 02-zram-swap; do
+           tar -xzf correctifs/0.1.5/azatoth-0.1.5-correctif-$n.tar.gz -C /tmp/corr
+         done
+         ls /tmp/corr
+     Chaque archive contient un script apply.sh prevu pour etre lance en root
+     dans le systeme Azatoth. Pour l'utiliser pendant une remasterisation,
+     ecris un petit script qui lance ces apply.sh et passe-le avec
+     --chroot-script. Cette methode n'a pas ete testee ; la methode avec
+     --overlay overlay est la plus simple.
+
+  c) Autres modifications
+         sudo tools/remaster.sh entree.iso sortie.iso --overlay mes-modifications
+         sudo tools/remaster.sh entree.iso sortie.iso --chroot-script ajustements.sh
+     --fast compresse en gzip : plus rapide, mais ISO plus grosse, pour les
+     tests seulement. Le script ecrit sortie.iso.sha256 a cote de l'ISO.
+     Details : tools/README-REMASTER.md.
+
+  d) Si le noyau ou GRUB changent
+     Un nouveau noyau doit etre signe avec la cle MOK :
+         sbsign --key /workspace/azatoth-keys/azatoth-mok.key \
+             --cert /workspace/azatoth-keys/azatoth-mok.crt \
+             --output vmlinuz.signed vmlinuz
+         sbverify --cert /workspace/azatoth-keys/azatoth-mok.crt vmlinuz.signed
+     puis place dans l'ISO avec --iso-overlay.
+
+
+10. POINTS A CONNAITRE
+----------------------
+  - Les chemins /workspace/... et /tmp/... sont ceux de la machine de
+    construction d'origine.
+  - build.sh telecharge les paquets depuis https://repo-default.voidlinux.org.
+  - La reconstruction complete n'a pas ete rejouee depuis ce depot pour
+    comparer le resultat avec l'ISO publiee.
