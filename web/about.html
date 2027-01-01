@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>À propos — Azatoth 0.1.5 mini</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: "DejaVu Sans", sans-serif;
+    background: #141a23; color: #e6edf5;
+    display: flex; align-items: center; justify-content: center;
+    min-height: 100vh; padding: 20px;
+  }
+  .card {
+    background: #1b2432; border: 1px solid #2e3b4e; border-radius: 10px;
+    padding: 24px 28px; max-width: 520px; width: 100%;
+    box-shadow: 0 12px 32px rgba(0,0,0,.45);
+  }
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+  h1 { margin: 0; font-size: 20px; color: #f8fafc; }
+  .pill {
+    background: #14532d; color: #bbf7d0; border: 1px solid #22c55e;
+    font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; white-space: nowrap;
+  }
+  p.lead { margin: 0 0 16px; color: #cbd5e1; font-size: 13.5px; line-height: 1.55; }
+  .specs {
+    list-style: none; padding: 0; margin: 0 0 20px;
+    border-top: 1px solid #2e3b4e;
+  }
+  .specs li {
+    display: flex; justify-content: space-between; gap: 14px;
+    padding: 8px 0; border-bottom: 1px solid #243044; font-size: 13px;
+  }
+  .specs .k { color: #94a3b8; }
+  .specs .v { color: #f1f5f9; font-weight: 600; text-align: right; }
+  .foot { display: flex; justify-content: flex-end; }
+  button {
+    background: #3b82f6; color: #fff; border: none; border-radius: 6px;
+    padding: 8px 18px; font-size: 13px; font-weight: 600; cursor: pointer;
+  }
+  button:hover { background: #2563eb; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="head">
+      <h1>Azatoth 0.1.5 mini</h1>
+      <span class="pill">100 % hors ligne</span>
+    </div>
+    <p class="lead">
+      Système Linux autonome fonctionnant entièrement <b>hors ligne</b> pour créer des applications web HTML/CSS/JS et écrire des documents sur un PC équipé de 2 Go de RAM. Aucune donnée ne quitte votre ordinateur.
+    </p>
+    <ul class="specs">
+      <li><span class="k">Version</span><span class="v">Azatoth 0.1.5 mini</span></li>
+      <li><span class="k">Secure Boot</span><span class="v">Compatible (shim Microsoft + clé MOK Azatoth)</span></li>
+      <li><span class="k">Modèle IA</span><span class="v">LFM3 1.7B Frontend Coder heretic (Q4_K_M)</span></li>
+      <li><span class="k">Moteur IA</span><span class="v">llama.cpp (local, sans Internet)</span></li>
+      <li><span class="k">Système</span><span class="v">Void Linux (glibc) + IceWM</span></li>
+      <li><span class="k">Outils inclus</span><span class="v">Lite XL · Traitement de texte · Parcellite</span></li>
+      <li><span class="k">Mémoire cible</span><span class="v">2 Go de RAM (avec zram)</span></li>
+      <li><span class="k">Raccourcis</span><span class="v">Ctrl+S enregistrer · Alt+Maj clavier</span></li>
+    </ul>
+    <div class="foot">
+      <button id="btnClose">Fermer</button>
+    </div>
+  </div>
+  <script>
+    document.getElementById("btnClose").onclick = () => window.close();
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") window.close(); });
+  </script>
+</body>
+</html>

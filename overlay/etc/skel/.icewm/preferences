@@ -1,0 +1,24 @@
+# Configuration IceWM pour Azatoth 0.1.5 mini
+TaskBarAtTop=0
+TaskBarShowStartMenu=1
+TaskBarShowWindowListMenu=1
+TaskBarShowWorkspaces=0
+TaskBarShowShowDesktopButton=1
+TaskBarShowClock=1
+TaskBarShowCPUStatus=1
+TaskBarShowMEMStatus=1
+TaskBarShowNetStatus=0
+TaskBarShowAPMStatus=0
+TaskBarShowMailboxStatus=0
+TaskBarShowCollapseButton=0
+TaskBarDoubleHeight=0
+CPUStatusShowRamUsage=1
+CPUStatusShowSwapUsage=1
+CPUStatusShowAcpiTemp=0
+CPUStatusShowCpuFreq=0
+TimeFormat="%H:%M"
+DateFormat="%d/%m/%Y"
+DesktopBackgroundColor="#1b2432"
+QuickSwitch=1
+ClickToFocus=1
+RaiseOnClickClient=1

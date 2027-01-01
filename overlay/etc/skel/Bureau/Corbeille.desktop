@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Corbeille
+Comment=Fichiers supprimés
+Exec=pcmanfm /home/ia/Projets/Corbeille
+Icon=user-trash
+Terminal=false

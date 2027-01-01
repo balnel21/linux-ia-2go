@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Lite XL
+Comment=Éditeur de code léger
+Exec=lite-xl /home/ia/Projets
+Icon=accessories-text-editor
+Terminal=false

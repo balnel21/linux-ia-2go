@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Documents
+Comment=Mes documents
+Exec=pcmanfm /home/ia/Projets/Documents
+Icon=folder-documents
+Terminal=false

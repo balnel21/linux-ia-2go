@@ -1,0 +1,36 @@
+#!/bin/sh
+# Ouvre une application HTML ou une URL dans sa propre fenêtre fermable sur les 2/3 droits
+TITLE="Application"
+URL=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --title) TITLE="$2"; shift 2 ;;
+    --url) URL="$2"; shift 2 ;;
+    --file)
+      BASE=$(basename "$2")
+      ENC=$(printf '%s' "$BASE" | sed 's/ /%20/g')
+      URL="http://127.0.0.1:8765/app/$ENC"
+      shift 2
+      ;;
+    *) URL="$1"; shift ;;
+  esac
+done
+
+DIM=$(xrandr 2>/dev/null | awk '/\*/ {print $1; exit}')
+W=$(echo "$DIM" | cut -dx -f1)
+H=$(echo "$DIM" | cut -dx -f2)
+[ -z "$W" ] && W=1024
+[ -z "$H" ] && H=768
+W3=$((W / 3))
+[ "$W3" -lt 320 ] && W3=320
+X=$((W3 + 16))
+WA=$((W - W3 - 32))
+HA=$((H - 76))
+[ "$WA" -lt 480 ] && WA=480
+[ "$HA" -lt 360 ] && HA=360
+
+exec /usr/local/bin/azatoth-view \
+  --class AzatothApp \
+  --title "$TITLE" \
+  --geometry "${WA}x${HA}+${X}+24" \
+  "$URL"

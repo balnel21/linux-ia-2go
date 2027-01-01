@@ -1,0 +1,66 @@
+#!/bin/sh
+hostname azatoth 2>/dev/null || true
+
+# 0. S'assurer que le dossier personnel de ia est initialisé depuis /etc/skel
+if id ia >/dev/null 2>&1; then
+  mkdir -p /home/ia
+  if [ ! -s /home/ia/.xinitrc ] || [ ! -d /home/ia/.icewm ]; then
+    cp -a /etc/skel/. /home/ia/ 2>/dev/null || true
+  fi
+  mkdir -p /home/ia/Bureau /home/ia/Projets/Documents /home/ia/Projets/Corbeille \
+           /home/ia/Projets/.discussions /home/ia/Projets/.cache-ia
+  chown -R ia:ia /home/ia 2>/dev/null || true
+fi
+
+# 1. Activer zram (75% de la RAM en swap compressé zstd/lz4) pour tenir dans 2 Go
+if modprobe zram 2>/dev/null; then
+  MEM_KB=$(awk '/MemTotal:/ {print $2}' /proc/meminfo)
+  ZRAM_BYTES=$((MEM_KB * 1024 * 3 / 4))
+  if [ -e /sys/block/zram0/comp_algorithm ]; then
+    echo zstd > /sys/block/zram0/comp_algorithm 2>/dev/null || echo lz4 > /sys/block/zram0/comp_algorithm 2>/dev/null || true
+  fi
+  echo "$ZRAM_BYTES" > /sys/block/zram0/disksize 2>/dev/null && \
+    mkswap /dev/zram0 >/dev/null 2>&1 && \
+    swapon -p 100 /dev/zram0 2>/dev/null || true
+fi
+
+# 2. Persistance USB automatique : partition AZATOTH_DATA ou fichier azatoth-persist.img
+PERSIST_MNT="/mnt/persist"
+mkdir -p "$PERSIST_MNT"
+MOUNTED=0
+DEV=$(blkid -L AZATOTH_DATA 2>/dev/null || true)
+if [ -n "$DEV" ] && mount "$DEV" "$PERSIST_MNT" 2>/dev/null; then
+  MOUNTED=1
+elif [ -f /run/initramfs/live/azatoth-persist.img ] && mount -o loop /run/initramfs/live/azatoth-persist.img "$PERSIST_MNT" 2>/dev/null; then
+  MOUNTED=1
+fi
+
+if [ "$MOUNTED" -eq 1 ] && id ia >/dev/null 2>&1; then
+  mkdir -p "$PERSIST_MNT/Projets/Documents" "$PERSIST_MNT/Projets/Corbeille" \
+           "$PERSIST_MNT/Projets/.discussions" "$PERSIST_MNT/Projets/.cache-ia"
+  mount --bind "$PERSIST_MNT/Projets" /home/ia/Projets 2>/dev/null || true
+  for f in /home/ia/Projets/*.html; do
+    [ -f "$f" ] || continue
+    nm=$(basename "$f" .html)
+    cat > "/home/ia/Bureau/${nm}.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=$nm
+Exec=/usr/local/bin/azatoth-open-app --file "$f" --title "$nm"
+Icon=applications-internet
+Terminal=false
+EOF
+    chmod +x "/home/ia/Bureau/${nm}.desktop"
+  done
+  chown -R ia:ia /home/ia/Projets /home/ia/Bureau 2>/dev/null || true
+fi
+
+# Correctif 00 : correctifs signes depuis mises-a-jour/ (AZATOTH_DATA)
+if [ -x /usr/local/bin/azatoth-correctifs-boot ]; then
+  /usr/local/bin/azatoth-correctifs-boot --boot >/dev/null 2>&1 || true
+fi
+
+# Correctif 02 : zram + fichier d'echange de secours sur AZATOTH_DATA
+if [ -x /usr/local/bin/azatoth-swap ]; then
+  /usr/local/bin/azatoth-swap >/dev/null 2>&1 || true
+fi

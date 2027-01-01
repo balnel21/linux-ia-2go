@@ -1,0 +1,395 @@
+#!/bin/bash
+# Installateur d'Azatoth 0.1.5 mini (Void Linux) sur le disque dur.
+#   sudo ia-installer                 mode interactif (menu en français)
+#   sudo ia-installer --full /dev/sda --yes
+#   sudo ia-installer --alongside /dev/sda --size 20 --yes
+set -uo pipefail
+
+MODE=""; DISK=""; SIZE_GB=20; YES=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --full) MODE=full; DISK="${2:-}"; shift 2;;
+    --alongside) MODE=alongside; DISK="${2:-}"; shift 2;;
+    --size) SIZE_GB="$2"; shift 2;;
+    --yes) YES=1; shift;;
+    *) echo "Option inconnue : $1"; exit 1;;
+  esac
+done
+
+if [ "$(id -u)" -ne 0 ]; then echo "Lance l'installateur avec sudo."; exit 1; fi
+if [ -d /sys/firmware/efi ]; then FIRMWARE=uefi; else FIRMWARE=bios; fi
+
+MEDIUM=""
+for d in /run/initramfs/live /run/live/medium; do
+  [ -f "$d/LiveOS/squashfs.img" ] && MEDIUM="$d" && break
+done
+[ -n "$MEDIUM" ] || { echo "Support de démarrage introuvable (LiveOS/squashfs.img)."; exit 1; }
+
+T=/target
+LOG=/var/log/ia-installer.log
+exec > >(tee -a "$LOG") 2>&1
+
+say() { echo; echo "== $*"; }
+die() { echo; echo "ERREUR : $*"; echo "Journal : $LOG"; exit 1; }
+
+list_disks() {
+  lsblk -dpno NAME,TYPE | awk '$2=="disk" && $1 !~ /loop|sr|zram|fd/ {print $1}' | while read -r d; do
+    lsblk -dpno NAME,SIZE,MODEL "$d"
+  done
+}
+
+choose_disk() {
+  echo "Disques disponibles :"
+  list_disks | nl -w2 -s') '
+  local n
+  read -rp "Numéro du disque cible : " n
+  DISK=$(list_disks | sed -n "${n}p" | awk '{print $1}')
+  [ -b "$DISK" ] || die "Disque invalide"
+}
+
+interactive_menu() {
+  echo "==============================================="
+  echo "   Installer Azatoth 0.1.5 mini sur ce PC"
+  echo "==============================================="
+  echo "Micrologiciel détecté : $FIRMWARE"
+  echo
+  echo "  1) Installer à côté de Windows (double démarrage)"
+  echo "  2) Utiliser tout le disque (EFFACE TOUT le disque)"
+  echo "  3) Quitter sans rien changer"
+  local c
+  read -rp "Ton choix : " c
+  case "$c" in
+    1) MODE=alongside;;
+    2) MODE=full;;
+    *) echo "Annulé."; exit 0;;
+  esac
+  choose_disk
+  if [ "$MODE" = alongside ]; then
+    read -rp "Place à donner à Azatoth, en Go (minimum 8, conseillé 20) [$SIZE_GB] : " s
+    [ -n "$s" ] && SIZE_GB="$s"
+  fi
+}
+
+confirm() {
+  [ "$YES" = 1 ] && return 0
+  echo
+  if [ "$MODE" = full ]; then
+    echo "ATTENTION : tout le contenu de $DISK sera EFFACÉ, y compris Windows et tes fichiers."
+  else
+    echo "La partition Windows de $DISK sera réduite de $SIZE_GB Go pour installer Azatoth à côté."
+    echo "Fais une sauvegarde avant. Windows doit avoir été arrêté complètement (démarrage rapide désactivé)."
+  fi
+  local a
+  read -rp "Tape OUI en majuscules pour continuer : " a
+  [ "$a" = "OUI" ] || { echo "Annulé, rien n'a été modifié."; exit 0; }
+}
+
+partname() {
+  case "$1" in
+    *[0-9]) echo "${1}p$2";;
+    *) echo "$1$2";;
+  esac
+}
+
+prepare_full() {
+  say "Préparation de $DISK (tout le disque)"
+  umount -R "$T" 2>/dev/null || true
+  wipefs -a "$DISK" || true
+  if [ "$FIRMWARE" = uefi ]; then
+    parted -s "$DISK" mklabel gpt
+    parted -s "$DISK" mkpart ESP fat32 1MiB 513MiB
+    parted -s "$DISK" set 1 esp on
+    parted -s "$DISK" mkpart AZATOTH ext4 513MiB 100%
+    ESP=$(partname "$DISK" 1); ROOT=$(partname "$DISK" 2)
+  else
+    parted -s "$DISK" mklabel msdos
+    parted -s "$DISK" mkpart primary ext4 1MiB 100%
+    parted -s "$DISK" set 1 boot on
+    ROOT=$(partname "$DISK" 1); ESP=""
+  fi
+  partprobe "$DISK" || true; sleep 2
+  mkfs.ext4 -q -F -L AZATOTH "$ROOT" || die "formatage ext4 impossible"
+  if [ -n "$ESP" ]; then mkfs.vfat -F32 -n EFI "$ESP" || die "formatage EFI impossible"; fi
+}
+
+prepare_alongside() {
+  say "Installation à côté de Windows sur $DISK"
+  ntfs=$(lsblk -rpno NAME,FSTYPE,SIZE "$DISK" | awk '$2=="ntfs"{print $1, $3}' | sort -k2 -h | tail -1 | awk '{print $1}')
+  [ -n "$ntfs" ] || die "Aucune partition Windows (NTFS) trouvée sur $DISK"
+  echo "Partition Windows : $ntfs"
+  local table
+  table=$(parted -s "$DISK" print | awk -F': ' '/Partition Table/{print $2}')
+  echo "Table de partitions : $table"
+  if [ "$FIRMWARE" = uefi ] && [ "$table" != gpt ]; then
+    die "Windows est en mode BIOS (table msdos) mais ce démarrage est UEFI. Démarre la clé en mode Legacy."
+  fi
+  if [ "$FIRMWARE" = bios ] && [ "$table" = gpt ]; then
+    die "Le disque est en GPT (Windows UEFI) mais ce démarrage est BIOS. Démarre la clé en mode UEFI."
+  fi
+  if [ "$table" = msdos ]; then
+    local nparts
+    nparts=$(parted -s "$DISK" print | awk '/^ *[0-9]+/{print $1}' | wc -l)
+    [ "$nparts" -lt 4 ] || die "Le disque a déjà 4 partitions principales : impossible d'en ajouter une."
+  fi
+  [ "$SIZE_GB" -ge 8 ] || die "Il faut au moins 8 Go pour Azatoth."
+
+  say "Vérification de la partition Windows"
+  ntfsresize --info --no-progress-bar "$ntfs" || die "Impossible de lire la partition Windows (BitLocker ou veille prolongée ?)."
+
+  local cur_bytes new_bytes
+  cur_bytes=$(blockdev --getsize64 "$ntfs")
+  new_bytes=$(( cur_bytes - SIZE_GB * 1024 * 1024 * 1024 ))
+  [ "$new_bytes" -gt $(( 2 * 1024 * 1024 * 1024 )) ] || die "Pas assez de place libre dans la partition Windows."
+  local new_mib=$(( new_bytes / 1024 / 1024 ))
+
+  say "Réduction de Windows à $new_mib Mio"
+  echo y | ntfsresize --no-progress-bar --force --size "${new_mib}M" "$ntfs" || die "La réduction de Windows a échoué."
+
+  local num start_sector part_sectors end_mib
+  num=${ntfs##*[!0-9]}
+  start_sector=$(sfdisk -d "$DISK" | awk -v d="$ntfs" '{sub(/:$/,"",$1)} $1==d {for(i=1;i<=NF;i++) { if ($i=="start=") v=$(i+1); else if ($i ~ /^start=[0-9]/) {v=$i; sub("start=","",v)} } gsub(/,/,"",v); print v; exit}')
+  [ -n "$start_sector" ] || die "début de la partition Windows introuvable"
+  part_sectors=$(( (new_mib + 2) * 2048 ))
+  echo ",$part_sectors" | sfdisk --no-reread -N "$num" "$DISK" || die "réduction de la partition Windows a échoué"
+  partprobe "$DISK" || true; sleep 2
+  end_mib=$(( (start_sector + part_sectors) / 2048 ))
+
+  if [ "$FIRMWARE" = uefi ]; then
+    parted -s "$DISK" unit MiB mkpart AZATOTH ext4 "$(( end_mib + 1 ))" 100%
+  else
+    parted -s "$DISK" unit MiB mkpart primary ext4 "$(( end_mib + 1 ))" 100%
+  fi
+  partprobe "$DISK" || true; sleep 2
+  local newnum
+  newnum=$(parted -s -m "$DISK" print | awk -F: 'END{print $1}')
+  ROOT=$(partname "$DISK" "$newnum")
+  [ -b "$ROOT" ] || die "Nouvelle partition introuvable"
+  mkfs.ext4 -q -F -L AZATOTH "$ROOT" || die "formatage ext4 impossible"
+  if [ "$FIRMWARE" = uefi ]; then
+    ESP=$(lsblk -rpno NAME,PARTTYPE "$DISK" | awk 'tolower($2)=="c12a7328-f81f-11d2-ba4b-00a0c93ec93b"{print $1; exit}')
+    [ -n "$ESP" ] || die "Partition EFI de Windows introuvable"
+    echo "Partition EFI existante : $ESP (conservée)"
+  else
+    ESP=""
+  fi
+}
+
+copy_system() {
+  say "Copie du système Azatoth 0.1.5 mini (quelques minutes)"
+  mkdir -p "$T"
+  mount "$ROOT" "$T" || die "montage de $ROOT impossible"
+  if [ -n "$ESP" ]; then
+    mkdir -p "$T/boot/efi"
+    mount "$ESP" "$T/boot/efi" || die "montage EFI impossible"
+  fi
+
+  mkdir -p /tmp/az-sq /tmp/az-base
+  if [ -b /dev/mapper/live-base ] && mount -o ro /dev/mapper/live-base /tmp/az-base 2>/dev/null; then
+    cp -a /tmp/az-base/. "$T/" || die "copie du système échouée"
+    umount /tmp/az-base || true
+  elif mount -o loop,ro "$MEDIUM/LiveOS/squashfs.img" /tmp/az-sq 2>/dev/null && mount -o loop,ro /tmp/az-sq/LiveOS/rootfs.img /tmp/az-base 2>/dev/null; then
+    cp -a /tmp/az-base/. "$T/" || die "copie du système échouée"
+    umount /tmp/az-base || true
+    umount /tmp/az-sq || true
+  else
+    # Fallback sans boucle imbriquée : copie du système en cours (hors pseudos-FS)
+    umount /tmp/az-base 2>/dev/null || true
+    umount /tmp/az-sq 2>/dev/null || true
+    tar --one-file-system --xattrs --acls -cf -       --exclude=/proc --exclude=/sys --exclude=/dev --exclude=/run --exclude=/tmp       --exclude=/mnt --exclude=/target --exclude=/media --exclude=/var/log/ia-installer.log       -C / . | tar --xattrs --acls -xf - -C "$T" || die "copie du système échouée"
+    mkdir -p "$T/proc" "$T/sys" "$T/dev" "$T/run" "$T/tmp" "$T/mnt"
+    chmod 1777 "$T/tmp"
+  fi
+
+  say "Copie du modèle d'IA"
+  mkdir -p "$T/opt/azatoth/models"
+  cp -f "$MEDIUM/models/LFM3-1.7B-OPUS55-FRONTEND-CODER-heretic-Q4_K_M.gguf" "$T/opt/azatoth/models/" || die "copie du modèle échouée"
+}
+
+configure_target() {
+  say "Configuration du système installé"
+  for m in dev dev/pts proc sys run; do
+    mkdir -p "$T/$m"
+    mount --bind "/$m" "$T/$m"
+  done
+  if [ "$FIRMWARE" = uefi ] && [ -d /sys/firmware/efi/efivars ]; then
+    mount --bind /sys/firmware/efi/efivars "$T/sys/firmware/efi/efivars" 2>/dev/null || true
+  fi
+
+  # Utilisateur ia + autologin sur tty1 -> startx -> IceWM + Azatoth
+  if ! chroot "$T" id ia >/dev/null 2>&1; then
+    chroot "$T" useradd -m -s /bin/bash -G wheel,audio,video,input,storage,optical -c "Azatoth" ia || die "création utilisateur ia échouée"
+  fi
+  echo "ia:live" | chroot "$T" chpasswd
+  cp -a "$T/etc/skel/." "$T/home/ia/" 2>/dev/null || true
+  rm -f "$T/home/ia/Bureau/Installer.desktop" "$T/etc/skel/Bureau/Installer.desktop"
+  mkdir -p "$T/home/ia/Bureau" "$T/home/ia/Projets/Documents" "$T/home/ia/Projets/Corbeille"
+  chroot "$T" chown -R ia:ia /home/ia
+
+  # Sudo pour le groupe wheel
+  echo "%wheel ALL=(ALL:ALL) ALL" > "$T/etc/sudoers.d/wheel"
+  chmod 0440 "$T/etc/sudoers.d/wheel"
+
+  # Autologin tty1 sur runit (Void Linux)
+  mkdir -p "$T/etc/sv/agetty-tty1"
+  cat > "$T/etc/sv/agetty-tty1/conf" <<'EOF'
+GETTY_ARGS="--autologin ia --noclear"
+BAUD_RATE=38400
+TERM_NAME=linux
+EOF
+  mkdir -p "$T/etc/runit/runsvdir/default"
+  for svc in agetty-tty1 agetty-tty2 udevd dbus acpid; do
+    [ -d "$T/etc/sv/$svc" ] && ln -sf "/etc/sv/$svc" "$T/etc/runit/runsvdir/default/$svc"
+  done
+
+  # Clavier, fuseau horaire, nom d'hôte
+  echo "azatoth" > "$T/etc/hostname"
+  cat > "$T/etc/rc.conf" <<'EOF'
+KEYMAP="fr"
+TIMEZONE="Europe/Paris"
+HARDWARECLOCK="UTC"
+EOF
+
+  local ru eu
+  ru=$(blkid -s UUID -o value "$ROOT")
+  # Fichier d'échange (2,5 Go) pour la mise en veille prolongée (hibernation)
+  local resume_args=""
+  local avail_mb
+  avail_mb=$(df -m "$T" | awk 'NR==2 {print $4}')
+  if [ "${avail_mb:-0}" -ge 3200 ]; then
+    say "Création du fichier d'échange (2,5 Go) pour la mise en veille prolongée"
+    dd if=/dev/zero of="$T/swapfile" bs=1M count=2560 status=none || die "création de /swapfile impossible"
+    chmod 0600 "$T/swapfile"
+    mkswap -L AZATOTH_SWAP "$T/swapfile" >/dev/null || die "mkswap impossible"
+    sync
+    local roff
+    roff=$(filefrag -v "$T/swapfile" 2>/dev/null | awk '$1=="0:" {gsub(/\.\./,"",$4); print $4; exit}')
+    if [ -n "$roff" ] && [ "$roff" -gt 0 ] 2>/dev/null; then
+      resume_args="resume=UUID=$ru resume_offset=$roff"
+      echo "Hibernation configurée : $resume_args"
+    fi
+  else
+    echo "Espace libre insuffisant (${avail_mb:-0} Mo) pour /swapfile de 2,5 Go : mise en veille prolongée désactivée."
+  fi
+
+  # fstab
+  echo "UUID=$ru / ext4 defaults,noatime 0 1" > "$T/etc/fstab"
+  if [ -f "$T/swapfile" ]; then
+    echo "/swapfile none swap sw,pri=10 0 0" >> "$T/etc/fstab"
+  fi
+  if [ -n "$ESP" ]; then
+    eu=$(blkid -s UUID -o value "$ESP")
+    echo "UUID=$eu /boot/efi vfat defaults,umask=0077 0 2" >> "$T/etc/fstab"
+  fi
+
+  # Configuration dracut persistante pour la reprise d'hibernation
+  mkdir -p "$T/etc/dracut.conf.d"
+  echo 'add_dracutmodules+=" resume "' > "$T/etc/dracut.conf.d/10-resume.conf"
+
+  # Initramfs standard (avec module resume pour la veille prolongée, sans modules live)
+  say "Génération de l'initramfs"
+  local kver
+  kver=$(ls "$T/lib/modules" | sort -V | tail -1)
+  chroot "$T" dracut --force --no-hostonly --kver "$kver" --add "resume" \
+    --omit "systemd network network-legacy vmklive autoinstaller bluetooth mdraid lvm dmraid crypt" \
+    "/boot/initramfs-${kver}.img" || die "dracut initramfs impossible"
+
+  # Installation de GRUB (BIOS ou UEFI)
+  say "Installation du chargeur de démarrage GRUB ($FIRMWARE)"
+  mkdir -p "$T/etc/default"
+  cat > "$T/etc/default/grub" <<EOF
+GRUB_DEFAULT=0
+GRUB_TIMEOUT=5
+GRUB_DISTRIBUTOR="Azatoth 0.1.5 mini"
+GRUB_CMDLINE_LINUX_DEFAULT="loglevel=4 quiet vconsole.keymap=fr locale.LANG=fr_FR.UTF-8 $resume_args"
+GRUB_CMDLINE_LINUX=""
+EOF
+
+  if [ "$MODE" = alongside ]; then
+    echo "GRUB_DISABLE_OS_PROBER=false" >> "$T/etc/default/grub"
+    WINUUID=$(blkid -s UUID -o value "$ntfs")
+    if [ "$FIRMWARE" = uefi ]; then
+      ESPUUID=$(blkid -s UUID -o value "$ESP")
+      cat > "$T/etc/grub.d/31_windows_azatoth" <<WIN
+#!/bin/sh
+if command -v os-prober >/dev/null 2>&1 && os-prober 2>/dev/null | grep -qi windows; then
+  exit 0
+fi
+cat <<'ENTRY'
+menuentry "Windows" --class windows --class os {
+  insmod part_gpt
+  insmod fat
+  search --no-floppy --fs-uuid --set=root $ESPUUID
+  chainloader /EFI/Microsoft/Boot/bootmgfw.efi
+}
+ENTRY
+WIN
+    else
+      cat > "$T/etc/grub.d/31_windows_azatoth" <<WIN
+#!/bin/sh
+if command -v os-prober >/dev/null 2>&1 && os-prober 2>/dev/null | grep -qi windows; then
+  exit 0
+fi
+cat <<'ENTRY'
+menuentry "Windows" --class windows --class os {
+  insmod part_msdos
+  insmod ntfs
+  insmod chain
+  search --no-floppy --fs-uuid --set=root $WINUUID
+  chainloader +1
+}
+ENTRY
+WIN
+    fi
+    chmod 755 "$T/etc/grub.d/31_windows_azatoth"
+  fi
+
+  if [ "$FIRMWARE" = uefi ]; then
+    local sb_dir="$T/usr/share/azatoth/secureboot"
+    mkdir -p "$T/boot/efi/EFI/azatoth" "$T/boot/efi/EFI/BOOT" "$T/boot/grub"
+    if [ -f "$sb_dir/shimx64.efi" ] && [ -f "$sb_dir/grubx64.efi" ]; then
+      cp -f "$sb_dir/shimx64.efi" "$T/boot/efi/EFI/azatoth/shimx64.efi"
+      cp -f "$sb_dir/mmx64.efi" "$T/boot/efi/EFI/azatoth/mmx64.efi"
+      cp -f "$sb_dir/grubx64.efi" "$T/boot/efi/EFI/azatoth/grubx64.efi"
+      cp -f "$sb_dir/ENROLL_THIS_KEY_IN_MOKMANAGER.cer" "$T/boot/efi/EFI/azatoth/ENROLL_THIS_KEY_IN_MOKMANAGER.cer"
+      cp -f "$sb_dir/ENROLL_THIS_KEY_IN_MOKMANAGER.cer" "$T/boot/efi/ENROLL_THIS_KEY_IN_MOKMANAGER.cer"
+      if [ "$MODE" = full ] || [ ! -f "$T/boot/efi/EFI/BOOT/BOOTX64.EFI" ]; then
+        cp -f "$sb_dir/shimx64.efi" "$T/boot/efi/EFI/BOOT/BOOTX64.EFI"
+        cp -f "$sb_dir/mmx64.efi" "$T/boot/efi/EFI/BOOT/mmx64.efi"
+        cp -f "$sb_dir/grubx64.efi" "$T/boot/efi/EFI/BOOT/grubx64.efi"
+      fi
+      local esp_partnum
+      esp_partnum=$(cat "/sys/class/block/$(basename "$ESP")/partition" 2>/dev/null || echo 1)
+      chroot "$T" efibootmgr -c -d "$DISK" -p "$esp_partnum" -L "Azatoth" -l '\EFI\azatoth\shimx64.efi' 2>/dev/null || true
+    else
+      chroot "$T" grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=Azatoth --recheck || die "grub-install UEFI a échoué"
+      if [ "$MODE" = full ] || [ ! -f "$T/boot/efi/EFI/BOOT/BOOTX64.EFI" ]; then
+        chroot "$T" grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=Azatoth --removable --recheck || true
+      fi
+    fi
+  else
+    chroot "$T" grub-install --target=i386-pc --recheck "$DISK" || die "grub-install BIOS a échoué"
+  fi
+  chroot "$T" grub-mkconfig -o /boot/grub/grub.cfg || die "grub-mkconfig a échoué"
+}
+
+finish() {
+  sync
+  umount "$T/sys/firmware/efi/efivars" 2>/dev/null || true
+  for m in dev/pts dev proc sys run; do umount "$T/$m" 2>/dev/null || true; done
+  [ -n "$ESP" ] && umount "$T/boot/efi" 2>/dev/null || true
+  umount "$T" 2>/dev/null || true
+  say "Installation terminée."
+  echo "Tu peux redémarrer et retirer la clé USB."
+  echo "Connexion : utilisateur ia, mot de passe live."
+  if [ "$MODE" = alongside ]; then
+    echo "Au démarrage, le menu GRUB propose Azatoth 0.1.5 mini et Windows."
+  fi
+}
+
+[ -n "$MODE" ] || interactive_menu
+[ -n "$DISK" ] && [ -b "$DISK" ] || die "Disque non précisé"
+confirm
+if [ "$MODE" = full ]; then prepare_full; else prepare_alongside; fi
+copy_system
+configure_target
+finish

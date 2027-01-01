@@ -1,0 +1,1 @@
+ia ALL=(ALL) NOPASSWD: /usr/local/bin/ia-installer, /usr/local/bin/azatoth-install-boot, /usr/bin/poweroff, /usr/bin/reboot, /usr/bin/zzz, /sbin/poweroff, /sbin/reboot

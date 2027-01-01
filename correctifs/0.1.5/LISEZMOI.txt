@@ -1,0 +1,74 @@
+Azatoth 0.1.5 mini - Correctifs
+================================
+
+Contenu du dossier
+------------------
+  azatoth-0.1.5-correctif-00-mecanisme.tar.gz       Mecanisme de correctifs signes (a installer une fois a la main)
+  azatoth-0.1.5-correctif-01-icones-icewm.tar.gz    Icones des boutons de fenetre IceWM (croix rouge pour fermer, agrandir, reduire)
+  azatoth-0.1.5-correctif-02-zram-swap.tar.gz       zram + fichier d'echange de secours de 1 Go sur AZATOTH_DATA
+  *.tar.gz.sig                                      Signature de chaque archive (cle Azatoth)
+  SHA256SUMS                                        Empreintes sha256 des archives
+  azatoth-correctifs.pem                            Certificat public Azatoth (format PEM)
+  ENROLL_THIS_KEY_IN_MOKMANAGER.cer                 Le meme certificat public (format DER, celui du Secure Boot)
+  LISEZMOI.txt / README-EN.txt                      Ce fichier
+
+Installation (systeme installe sur le disque)
+---------------------------------------------
+1. Copier ce dossier "correctifs" sur la partition AZATOTH_DATA (cle USB de persistance ou autre partition ext4).
+2. Copier les trois archives ET leurs fichiers .sig dans le dossier  mises-a-jour  de AZATOTH_DATA
+   (le creer s'il n'existe pas) :
+       AZATOTH_DATA/mises-a-jour/azatoth-0.1.5-correctif-00-mecanisme.tar.gz
+       AZATOTH_DATA/mises-a-jour/azatoth-0.1.5-correctif-00-mecanisme.tar.gz.sig
+       ... (01 et 02 de la meme facon)
+3. Demarrer Azatoth, ouvrir un terminal (xterm) et installer le correctif 00 une seule fois :
+       cd /mnt/persist/mises-a-jour
+       tar -xzf azatoth-0.1.5-correctif-00-mecanisme.tar.gz
+       sudo sh azatoth-0.1.5-correctif-00-mecanisme/apply.sh
+   (mot de passe de l'utilisateur ia : live)
+   Le correctif 00 installe le mecanisme, puis applique tout de suite les correctifs 01 et 02
+   presents dans mises-a-jour/, apres avoir verifie leur signature.
+4. Redemarrer pour voir les icones des boutons de fenetre.
+
+Ensuite, a chaque demarrage, le mecanisme verifie et applique les nouveaux correctifs de
+mises-a-jour/. Sur un systeme installe, chaque correctif n'est applique qu'une fois
+(suivi dans /var/lib/azatoth/correctifs/appliques). Journal : /var/log/azatoth-correctifs.log
+
+Autre methode : installation manuelle de chaque correctif
+---------------------------------------------------------
+Chaque archive peut aussi etre appliquee a la main, sans le mecanisme :
+       tar -xzf azatoth-0.1.5-correctif-01-icones-icewm.tar.gz
+       sudo sh azatoth-0.1.5-correctif-01-icones-icewm/apply.sh
+Les scripts apply.sh peuvent etre relances sans risque (ils ne font rien en double).
+
+Mode live (cle USB, sans installation)
+--------------------------------------
+En mode live, Azatoth repart de l'ISO a chaque demarrage : tout ce qui est installe dans le
+systeme (y compris le mecanisme du correctif 00) disparait au redemarrage. La persistance
+AZATOTH_DATA ne conserve que les projets.
+Donc, en mode live, il faut relancer l'etape 3 a chaque demarrage, ou appliquer chaque
+correctif a la main. Les correctifs eux-memes restent sur AZATOTH_DATA, il n'y a rien a
+retelecharger. Le mecanisme automatique a chaque demarrage en live sera integre dans la
+prochaine ISO.
+
+Verifier une signature a la main (facultatif)
+---------------------------------------------
+       openssl x509 -in azatoth-correctifs.pem -pubkey -noout > /tmp/azatoth-pub.pem
+       openssl dgst -sha256 -verify /tmp/azatoth-pub.pem \
+           -signature azatoth-0.1.5-correctif-01-icones-icewm.tar.gz.sig \
+           azatoth-0.1.5-correctif-01-icones-icewm.tar.gz
+   Reponse attendue : Verified OK
+       sha256sum -c SHA256SUMS
+
+Details des correctifs
+----------------------
+00 - Mecanisme : installe /usr/local/bin/azatoth-correctifs-boot et le certificat public dans
+     /usr/share/azatoth/correctifs/, et l'ajoute a la fin de /etc/rc.local (lance au demarrage
+     par runit, apres le montage de AZATOTH_DATA). Une archive sans signature, ou dont la
+     signature ne correspond pas au certificat Azatoth, est refusee.
+01 - Icones IceWM : ajoute close/maximize/restore/minimize (A = fenetre active, I = inactive,
+     O = survol) dans /usr/share/icewm/themes/Azatoth/. Le bouton de droite (croix rouge) ferme
+     la fenetre.
+02 - zram + swap : zram (75 % de la RAM, deja actif dans la 0.1.5) est conserve ; si la
+     partition AZATOTH_DATA est montee en ext4 et qu'il reste assez de place (au moins 2,5 Go
+     libres), un fichier d'echange de secours de 1 Go, /mnt/persist/azatoth-swapfile, est cree
+     et active avec une priorite plus basse que zram. Journal : /var/log/azatoth-swap.log

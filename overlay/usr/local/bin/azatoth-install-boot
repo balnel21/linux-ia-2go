@@ -1,0 +1,7 @@
+#!/bin/sh
+clear
+/usr/local/bin/ia-installer
+echo
+echo "Appuie sur Entrée pour redémarrer."
+read -r _
+reboot -f

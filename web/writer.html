@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Traitement de texte — Azatoth 0.1.5 mini</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "DejaVu Sans", sans-serif; background: #1e2530; color: #e6edf5; display: flex; flex-direction: column; height: 100vh; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 5px; padding: 8px 10px; background: #141a23; border-bottom: 1px solid #2e3b4e; align-items: center; }
+  .toolbar input { background: #0f141c; color: #fff; border: 1px solid #334155; border-radius: 4px; padding: 5px 8px; width: 160px; font-size: 12.5px; }
+  .toolbar button { background: #243044; color: #e2e8f0; border: 1px solid #354660; border-radius: 4px; padding: 5px 9px; cursor: pointer; font-size: 12px; }
+  .toolbar button:hover { background: #3b82f6; border-color: #3b82f6; color: #fff; }
+  .toolbar button.primary { background: #3b82f6; border-color: #3b82f6; color: #fff; font-weight: 600; }
+  .toolbar button.danger { background: #3f1d28; border-color: #7f1d1d; color: #fecaca; }
+  .toolbar button.danger:hover { background: #dc2626; border-color: #dc2626; color: #fff; }
+  .sep { width: 1px; height: 22px; background: #334155; margin: 0 3px; }
+  .page-wrap { flex: 1; overflow: auto; padding: 18px; display: flex; justify-content: center; }
+  #editeur {
+    width: 100%; max-width: 760px; min-height: 100%; background: #ffffff; color: #111827;
+    padding: 28px 34px; border-radius: 4px; box-shadow: 0 6px 24px rgba(0,0,0,.35);
+    outline: none; line-height: 1.6; font-size: 15px;
+  }
+  .status { padding: 5px 10px; font-size: 12px; background: #141a23; color: #94a3b8; border-top: 1px solid #2e3b4e; }
+  .modal[hidden] { display: none; }
+  .modal {
+    position: fixed; inset: 0; background: rgba(0,0,0,.6);
+    display: flex; align-items: center; justify-content: center; z-index: 50;
+  }
+  .modal-card {
+    background: #1b2432; border: 1px solid #334155; border-radius: 8px;
+    padding: 18px; width: 380px; max-width: 92vw; max-height: 75vh;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .modal-card h3 { margin: 0; font-size: 15px; }
+  .doc-list { overflow: auto; max-height: 280px; display: flex; flex-direction: column; gap: 6px; }
+  .doc-item {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    background: #141a23; border: 1px solid #2e3b4e; border-radius: 5px; padding: 7px 10px;
+  }
+  .doc-item span { cursor: pointer; flex: 1; font-size: 13px; color: #f1f5f9; }
+  .doc-item span:hover { color: #60a5fa; text-decoration: underline; }
+  .doc-item button { background: #243044; color: #e2e8f0; border: 1px solid #354660; border-radius: 4px; padding: 3px 7px; font-size: 11px; cursor: pointer; }
+  .doc-item button.del { color: #fca5a5; border-color: #7f1d1d; }
+</style>
+</head>
+<body>
+<div class="toolbar">
+  <input id="docNom" type="text" placeholder="Nom du document" value="Document">
+  <button id="btnNew">Nouveau</button>
+  <button id="btnOpen">Ouvrir</button>
+  <button id="btnSave" class="primary" title="Enregistrer (Ctrl+S)">Enregistrer</button>
+  <button id="btnApp" title="Créer une application HTML sur le Bureau">Transformer en application</button>
+  <span class="sep"></span>
+  <button id="btnCopy" title="Copier (Ctrl+C)">Copier</button>
+  <button id="btnPaste" title="Coller (Ctrl+V)">Coller</button>
+  <span class="sep"></span>
+  <button onclick="fmt('bold')" title="Gras"><b>G</b></button>
+  <button onclick="fmt('italic')" title="Italique"><i>I</i></button>
+  <button onclick="fmt('underline')" title="Souligné"><u>S</u></button>
+  <button onclick="fmt('formatBlock','H1')" title="Titre 1">T1</button>
+  <button onclick="fmt('formatBlock','H2')" title="Titre 2">T2</button>
+  <button onclick="fmt('formatBlock','P')" title="Paragraphe">P</button>
+  <button onclick="fmt('insertUnorderedList')" title="Liste à puces">• Liste</button>
+  <span class="sep"></span>
+  <button id="btnClose" class="danger" title="Fermer la fenêtre">Fermer</button>
+</div>
+<div class="page-wrap">
+  <div id="editeur" contenteditable="true" spellcheck="false"><p>Commence à écrire ici…</p></div>
+</div>
+<div id="status" class="status">Prêt — Enregistrement dans /home/ia/Projets/Documents (Ctrl+S)</div>
+
+<div id="openModal" class="modal" hidden>
+  <div class="modal-card">
+    <h3>Ouvrir un document</h3>
+    <div id="docList" class="doc-list"></div>
+    <div style="display:flex;justify-content:flex-end;">
+      <button id="btnCancelOpen" style="background:#243044;color:#e2e8f0;border:1px solid #354660;border-radius:4px;padding:6px 12px;cursor:pointer;">Annuler</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  function fmt(cmd, val) { document.execCommand(cmd, false, val || null); $("editeur").focus(); }
+  function setStatus(s) { $("status").textContent = s; }
+
+  async function saveDoc() {
+    const nom = ($("docNom").value.trim() || "Document");
+    const html = $("editeur").innerHTML;
+    const r = await fetch("/api/documents/" + encodeURIComponent(nom), { method: "POST", body: html });
+    setStatus(r.ok ? "Document enregistré : " + nom : "Erreur d'enregistrement");
+  }
+
+  async function loadDoc(nom) {
+    const dr = await fetch("/api/documents/" + encodeURIComponent(nom));
+    if (!dr.ok) { setStatus("Document introuvable : " + nom); return; }
+    $("docNom").value = nom;
+    $("editeur").innerHTML = await dr.text();
+    $("openModal").hidden = true;
+    setStatus("Document ouvert : " + nom);
+  }
+
+  async function refreshDocList() {
+    const r = await fetch("/api/documents");
+    const list = await r.json();
+    const box = $("docList");
+    box.innerHTML = "";
+    if (!list.length) {
+      box.innerHTML = '<div style="color:#94a3b8;font-size:13px;">Aucun document enregistré dans Documents.</div>';
+      return;
+    }
+    list.sort().forEach((nom) => {
+      const row = document.createElement("div");
+      row.className = "doc-item";
+      const sp = document.createElement("span");
+      sp.textContent = nom;
+      sp.onclick = () => loadDoc(nom);
+      const bOpen = document.createElement("button");
+      bOpen.textContent = "Ouvrir";
+      bOpen.onclick = () => loadDoc(nom);
+      const bDel = document.createElement("button");
+      bDel.className = "del";
+      bDel.textContent = "Corbeille";
+      bDel.onclick = async () => {
+        await fetch("/api/documents/" + encodeURIComponent(nom), { method: "DELETE" });
+        setStatus("Déplacé dans la Corbeille : " + nom);
+        refreshDocList();
+      };
+      row.append(sp, bOpen, bDel);
+      box.appendChild(row);
+    });
+  }
+
+  $("btnSave").onclick = saveDoc;
+  $("btnNew").onclick = () => {
+    $("docNom").value = "Nouveau";
+    $("editeur").innerHTML = "<p></p>";
+    $("editeur").focus();
+    setStatus("Nouveau document");
+  };
+  $("btnOpen").onclick = async () => {
+    await refreshDocList();
+    $("openModal").hidden = false;
+  };
+  $("btnCancelOpen").onclick = () => { $("openModal").hidden = true; };
+
+  $("btnApp").onclick = async () => {
+    const nom = ($("docNom").value.trim() || "Document");
+    const page = "<!DOCTYPE html><html lang=\"fr\"><head><meta charset=\"utf-8\"><title>" + nom + "</title><style>body{font-family:\"DejaVu Sans\",sans-serif;max-width:760px;margin:2rem auto;padding:1.5rem;line-height:1.65;color:#111827;background:#f8fafc}</style></head><body>" + $("editeur").innerHTML + "</body></html>";
+    const r = await fetch("/api/save?name=" + encodeURIComponent(nom), { method: "POST", body: page });
+    setStatus(r.ok ? "Application créée sur le Bureau : " + nom : "Erreur de création");
+  };
+
+  $("btnCopy").onclick = async () => {
+    const sel = window.getSelection();
+    const txt = (sel && sel.toString()) ? sel.toString() : $("editeur").innerText;
+    try { document.execCommand("copy"); } catch (e) {}
+    try { await fetch("/api/clipboard", { method: "POST", body: txt }); } catch (e) {}
+    setStatus("Texte copié dans le presse-papier");
+  };
+
+  $("btnPaste").onclick = async () => {
+    $("editeur").focus();
+    let txt = "";
+    try {
+      const r = await fetch("/api/clipboard");
+      if (r.ok) txt = await r.text();
+    } catch (e) {}
+    if (txt) {
+      document.execCommand("insertText", false, txt);
+      setStatus("Texte collé depuis le presse-papier");
+    } else {
+      setStatus("Presse-papier vide");
+    }
+  };
+
+  $("btnClose").onclick = () => window.close();
+
+  document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); saveDoc(); }
+    if (e.key === "Escape" && !$("openModal").hidden) { $("openModal").hidden = true; }
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+# Règles de fenêtres Azatoth 0.1.5 mini
+AzatothIA.fClose: 0
+AzatothIA.dClose: 0
+AzatothIA.fMove: 0
+AzatothIA.fResize: 0
+AzatothIA.fMinimize: 0
+AzatothIA.fMaximize: 0
+AzatothIA.dTitleBar: 0
+AzatothIA.dBorder: 0
+AzatothIA.allWorkspaces: 1
+AzatothIA.doNotCover: 1
+AzatothIA.ignoreQuickSwitch: 1

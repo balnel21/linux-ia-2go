@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Traitement de texte
+Comment=Écrire et enregistrer des documents
+Exec=/usr/local/bin/azatoth-open-app --url http://127.0.0.1:8765/writer.html --title "Traitement de texte"
+Icon=x-office-document
+Terminal=false

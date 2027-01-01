@@ -1,0 +1,62 @@
+#!/bin/sh
+# azatoth-swap : zram (swap compresse en RAM) + fichier d'echange de secours sur AZATOTH_DATA.
+# Appele par /etc/rc.local apres le montage de la persistance. Idempotent.
+PATH=/usr/bin:/usr/sbin:/bin:/sbin
+export PATH
+LOG=/var/log/azatoth-swap.log
+PERSIST=/mnt/persist
+SWAPFILE="$PERSIST/azatoth-swapfile"
+TAILLE_MO=1024      # taille du fichier d'echange de secours
+MARGE_MO=1536       # espace libre a conserver sur AZATOTH_DATA apres creation
+
+log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG" 2>/dev/null; }
+
+actif() { awk -v d="$1" 'NR>1 && $1==d {f=1} END{exit !f}' /proc/swaps; }
+
+# 1. zram : 75 % de la RAM, zstd sinon lz4 (deja fait par /etc/rc.local d'origine ; ici par securite)
+if ! grep -q '^/dev/zram' /proc/swaps 2>/dev/null; then
+  if modprobe zram 2>/dev/null && [ -e /sys/block/zram0/disksize ]; then
+    MEM_KB=$(awk '/MemTotal:/ {print $2}' /proc/meminfo)
+    echo zstd > /sys/block/zram0/comp_algorithm 2>/dev/null || echo lz4 > /sys/block/zram0/comp_algorithm 2>/dev/null || true
+    if echo $((MEM_KB * 1024 * 3 / 4)) > /sys/block/zram0/disksize 2>/dev/null && mkswap /dev/zram0 >/dev/null 2>&1 && swapon -p 100 /dev/zram0 2>/dev/null; then
+      log "zram active (75 % de la RAM, priorite 100)"
+    fi
+  else
+    log "zram indisponible"
+  fi
+fi
+
+# 2. Fichier d'echange de secours sur AZATOTH_DATA (priorite 10, sous zram)
+if ! grep -q " $PERSIST " /proc/mounts 2>/dev/null; then
+  log "AZATOTH_DATA non monte : pas de fichier d'echange de secours"
+  exit 0
+fi
+if actif "$SWAPFILE"; then
+  exit 0
+fi
+FS=$(awk -v m="$PERSIST" '$2==m {print $3}' /proc/mounts | head -1)
+case "$FS" in
+  ext2|ext3|ext4) ;;
+  *) log "AZATOTH_DATA en $FS : fichier d'echange non cree (ext4 requis)"; exit 0 ;;
+esac
+if [ ! -f "$SWAPFILE" ]; then
+  LIBRE_MO=$(df -Pm "$PERSIST" | awk 'NR==2 {print $4}')
+  [ -n "$LIBRE_MO" ] || LIBRE_MO=0
+  if [ "$LIBRE_MO" -lt $((TAILLE_MO + MARGE_MO)) ]; then
+    log "espace insuffisant sur AZATOTH_DATA ($LIBRE_MO Mo libres) : pas de fichier d'echange"
+    exit 0
+  fi
+  if ! dd if=/dev/zero of="$SWAPFILE" bs=1M count=$TAILLE_MO 2>/dev/null; then
+    rm -f "$SWAPFILE"; log "creation du fichier d'echange impossible"; exit 0
+  fi
+  chmod 0600 "$SWAPFILE"
+  mkswap "$SWAPFILE" >/dev/null 2>&1 || { rm -f "$SWAPFILE"; log "mkswap impossible"; exit 0; }
+  log "fichier d'echange cree : $SWAPFILE ($TAILLE_MO Mo)"
+fi
+chmod 0600 "$SWAPFILE"
+if swapon -p 10 "$SWAPFILE" 2>/dev/null; then
+  log "fichier d'echange de secours active (priorite 10)"
+else
+  log "activation du fichier d'echange impossible"
+fi
+exit 0

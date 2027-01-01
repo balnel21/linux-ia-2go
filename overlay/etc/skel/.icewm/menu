@@ -1,0 +1,11 @@
+prog "Lite XL" accessories-text-editor lite-xl /home/ia/Projets
+prog "Traitement de texte" x-office-document /usr/local/bin/azatoth-open-app --url http://127.0.0.1:8765/writer.html --title "Traitement de texte"
+prog "Documents" folder-documents pcmanfm /home/ia/Projets/Documents
+prog "Applications" folder pcmanfm /home/ia/Projets
+prog "Corbeille" user-trash pcmanfm /home/ia/Projets/Corbeille
+separator
+prog "À propos d'Azatoth" help-about /usr/local/bin/azatoth-open-app --url http://127.0.0.1:8765/about.html --title "À propos — Azatoth 0.1.5 mini"
+separator
+prog "Mise en veille prolongée" system-suspend /usr/local/bin/azatoth-open-app --url "http://127.0.0.1:8765/power.html?action=hibernate" --title "Mise en veille prolongée"
+prog "Redémarrer" system-reboot /usr/local/bin/azatoth-open-app --url "http://127.0.0.1:8765/power.html?action=reboot" --title "Redémarrer"
+prog "Éteindre" system-shutdown /usr/local/bin/azatoth-open-app --url "http://127.0.0.1:8765/power.html?action=poweroff" --title "Éteindre"

@@ -1,0 +1,22 @@
+#!/bin/sh
+# Lance le panneau IA fixe sur le tiers gauche de l'écran (impossible à fermer)
+sleep 1
+DIM=$(xrandr 2>/dev/null | awk '/\*/ {print $1; exit}')
+W=$(echo "$DIM" | cut -dx -f1)
+H=$(echo "$DIM" | cut -dx -f2)
+[ -z "$W" ] && W=1024
+[ -z "$H" ] && H=768
+W3=$((W / 3))
+[ "$W3" -lt 320 ] && W3=320
+HP=$((H - 28))
+
+while true; do
+  /usr/local/bin/azatoth-view \
+    --class AzatothIA \
+    --title "Azatoth 0.1.5 mini" \
+    --no-close \
+    --dock-left "$W3" \
+    --geometry "${W3}x${HP}+0+0" \
+    "http://127.0.0.1:8765/"
+  sleep 1
+done

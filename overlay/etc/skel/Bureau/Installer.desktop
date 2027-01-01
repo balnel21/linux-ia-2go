@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Installer sur le disque
+Comment=Installer Azatoth 0.1.5 mini sur ce PC
+Exec=/usr/local/bin/ia-installer-fenetre
+Icon=drive-harddisk
+Terminal=false

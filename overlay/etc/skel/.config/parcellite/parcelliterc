@@ -1,0 +1,9 @@
+[rc]
+use_copy=true
+use_primary=true
+synchronize=true
+automatic_paste=false
+show_indexes=false
+save_history=true
+history_limit=50
+item_length=50

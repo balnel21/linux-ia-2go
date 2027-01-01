@@ -1,0 +1,76 @@
+# Thème IceWM officiel pour Azatoth 0.1.5 mini
+ThemeDescription="Azatoth Dark Slate"
+ThemeAuthor="Azatoth 0.1.5 mini"
+Look=flat
+
+# Fenêtres et bordures
+BorderSizeX=2
+BorderSizeY=2
+DlgBorderSizeX=2
+DlgBorderSizeY=2
+CornerSizeX=14
+CornerSizeY=14
+TitleBarHeight=24
+TitleBarJustify=0
+TitleButtonsLeft=""
+TitleButtonsRight="xmi"
+TitleButtonsSupported="xmi"
+
+ColorActiveBorder="#3b82f6"
+ColorNormalBorder="#2e3b4e"
+ColorActiveTitleBar="#1e293b"
+ColorNormalTitleBar="#141a23"
+ColorActiveTitleBarText="#f8fafc"
+ColorNormalTitleBarText="#94a3b8"
+ColorActiveButton="#2563eb"
+ColorNormalButton="#1e293b"
+ColorActiveButtonText="#ffffff"
+ColorNormalButtonText="#cbd5e1"
+
+# Barre des tâches
+ColorDefaultTaskBar="#141a23"
+ColorNormalTaskBarApp="#1b2432"
+ColorNormalTaskBarAppText="#cbd5e1"
+ColorActiveTaskBarApp="#2563eb"
+ColorActiveTaskBarAppText="#ffffff"
+ColorMinimizedTaskBarApp="#0f172a"
+ColorMinimizedTaskBarAppText="#64748b"
+ColorInvisibleTaskBarApp="#141a23"
+ColorInvisibleTaskBarAppText="#64748b"
+ColorClock="#141a23"
+ColorClockText="#e2e8f0"
+ColorCPUStatusUser="#3b82f6"
+ColorCPUStatusSystem="#ef4444"
+ColorCPUStatusIdle="#1e293b"
+ColorMEMStatusUser="#22c55e"
+ColorMEMStatusBuffers="#3b82f6"
+ColorMEMStatusCached="#64748b"
+ColorMEMStatusFree="#1e293b"
+
+# Menus
+ColorNormalMenu="#141a23"
+ColorNormalMenuItemText="#e2e8f0"
+ColorActiveMenuItem="#2563eb"
+ColorActiveMenuItemText="#ffffff"
+ColorDisabledMenuItemText="#64748b"
+ColorToolTip="#1e293b"
+ColorToolTipText="#f8fafc"
+ColorQuickSwitch="#141a23"
+ColorQuickSwitchText="#f8fafc"
+ColorQuickSwitchActive="#3b82f6"
+
+# Polices lisibles (DejaVu Sans)
+TitleFontNameXft="DejaVu Sans:size=10:bold"
+MenuFontNameXft="DejaVu Sans:size=10"
+StatusFontNameXft="DejaVu Sans:size=10"
+QuickSwitchFontNameXft="DejaVu Sans:size=10:bold"
+NormalButtonFontNameXft="DejaVu Sans:size=10"
+ActiveButtonFontNameXft="DejaVu Sans:size=10:bold"
+NormalTaskBarFontNameXft="DejaVu Sans:size=10"
+ActiveTaskBarFontNameXft="DejaVu Sans:size=10:bold"
+ToolButtonFontNameXft="DejaVu Sans:size=10"
+ClockFontNameXft="DejaVu Sans Mono:size=10:bold"
+ToolTipFontNameXft="DejaVu Sans:size=9"
+
+# Correctif 01 : images de survol des boutons
+RolloverButtonsSupported=1

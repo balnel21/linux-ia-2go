@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alimentation — Azatoth 0.1.5 mini</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: "DejaVu Sans", sans-serif;
+    background: #141a23; color: #e6edf5;
+    display: flex; align-items: center; justify-content: center;
+    min-height: 100vh; padding: 18px;
+  }
+  .card {
+    background: #1b2432; border: 1px solid #2e3b4e; border-radius: 10px;
+    padding: 22px 24px; max-width: 440px; width: 100%;
+    box-shadow: 0 12px 32px rgba(0,0,0,.45);
+  }
+  h1 { margin: 0 0 6px; font-size: 18px; color: #f8fafc; }
+  p.sub { margin: 0 0 16px; color: #94a3b8; font-size: 13px; line-height: 1.5; }
+  .actions { display: flex; flex-direction: column; gap: 10px; }
+  .act-btn {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+    width: 100%; text-align: left; padding: 11px 14px; border-radius: 7px;
+    background: #243044; color: #f1f5f9; border: 1px solid #354660;
+    cursor: pointer; font-size: 13.5px; font-weight: 600;
+  }
+  .act-btn small { font-weight: 400; font-size: 11.5px; color: #94a3b8; }
+  .act-btn:hover:not(:disabled) { background: #2563eb; border-color: #3b82f6; color: #fff; }
+  .act-btn:hover:not(:disabled) small { color: #dbeafe; }
+  .act-btn.danger:hover:not(:disabled) { background: #dc2626; border-color: #ef4444; }
+  .act-btn:disabled { opacity: 0.45; cursor: not-allowed; background: #17202e; }
+  .confirm-box { display: none; }
+  .confirm-box.show { display: block; }
+  .confirm-btns { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+  .btn {
+    padding: 8px 16px; border-radius: 6px; font-size: 13px; font-weight: 600;
+    cursor: pointer; border: 1px solid #354660; background: #243044; color: #e2e8f0;
+  }
+  .btn.primary { background: #3b82f6; border-color: #3b82f6; color: #fff; }
+  .btn.danger { background: #dc2626; border-color: #ef4444; color: #fff; }
+  .foot { display: flex; justify-content: flex-end; margin-top: 14px; }
+  .err { color: #fca5a5; font-size: 12.5px; margin-top: 10px; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div id="menuView">
+      <h1>Alimentation</h1>
+      <p class="sub">Choisis une action pour cet ordinateur (Azatoth 0.1.5 mini).</p>
+      <div class="actions">
+        <button id="btnPoweroff" class="act-btn danger">
+          <span>Éteindre</span>
+          <small>Arrêter complètement l'ordinateur</small>
+        </button>
+        <button id="btnReboot" class="act-btn">
+          <span>Redémarrer</span>
+          <small>Fermer la session et redémarrer le PC</small>
+        </button>
+        <button id="btnHibernate" class="act-btn" title="Enregistrer la session sur le disque et éteindre">
+          <span>Mise en veille prolongée</span>
+          <small id="hibNote">Vérification…</small>
+        </button>
+      </div>
+      <div class="foot">
+        <button id="btnCloseMenu" class="btn">Annuler</button>
+      </div>
+    </div>
+
+    <div id="confirmView" class="confirm-box">
+      <h1 id="confirmTitle">Confirmer</h1>
+      <p id="confirmText" class="sub"></p>
+      <div id="confirmErr" class="err"></div>
+      <div class="confirm-btns">
+        <button id="btnCancelConfirm" class="btn">Annuler</button>
+        <button id="btnOkConfirm" class="btn danger">Confirmer</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const params = new URLSearchParams(location.search);
+    let canHibernate = false;
+    let pendingAction = null;
+
+    const LABELS = {
+      poweroff: { title: "Éteindre l'ordinateur ?", text: "Pense à enregistrer tes applications et documents avant d'éteindre.", btn: "Éteindre", cls: "btn danger" },
+      reboot: { title: "Redémarrer l'ordinateur ?", text: "Toutes les fenêtres ouvertes seront fermées avant le redémarrage.", btn: "Redémarrer", cls: "btn primary" },
+      hibernate: { title: "Mise en veille prolongée ?", text: "La session actuelle sera enregistrée sur le disque puis le PC s'éteindra.", btn: "Mettre en veille prolongée", cls: "btn primary" }
+    };
+
+    function askConfirm(action) {
+      if (action === "hibernate" && !canHibernate) return;
+      pendingAction = action;
+      const cfg = LABELS[action];
+      $("confirmTitle").textContent = cfg.title;
+      $("confirmText").textContent = cfg.text;
+      $("confirmErr").textContent = "";
+      $("btnOkConfirm").textContent = cfg.btn;
+      $("btnOkConfirm").className = cfg.cls;
+      $("menuView").style.display = "none";
+      $("confirmView").classList.add("show");
+    }
+
+    async function runAction() {
+      if (!pendingAction) return;
+      $("btnOkConfirm").disabled = true;
+      try {
+        const r = await fetch("/api/power?action=" + encodeURIComponent(pendingAction), { method: "POST" });
+        const j = await r.json();
+        if (!r.ok || j.erreur) {
+          $("confirmErr").textContent = j.erreur || "Action impossible.";
+          $("btnOkConfirm").disabled = false;
+        } else {
+          $("confirmText").textContent = "Action en cours…";
+          setTimeout(() => window.close(), 1500);
+        }
+      } catch (e) {
+        $("confirmErr").textContent = "Erreur : " + e.message;
+        $("btnOkConfirm").disabled = false;
+      }
+    }
+
+    $("btnPoweroff").onclick = () => askConfirm("poweroff");
+    $("btnReboot").onclick = () => askConfirm("reboot");
+    $("btnHibernate").onclick = () => askConfirm("hibernate");
+    $("btnCloseMenu").onclick = () => window.close();
+    $("btnCancelConfirm").onclick = () => {
+      if (params.get("action")) window.close();
+      else {
+        $("confirmView").classList.remove("show");
+        $("menuView").style.display = "block";
+      }
+    };
+    $("btnOkConfirm").onclick = runAction;
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") window.close(); });
+
+    (async () => {
+      try {
+        const r = await fetch("/api/power");
+        const j = await r.json();
+        canHibernate = !!j.can_hibernate;
+      } catch (e) { canHibernate = false; }
+
+      if (!canHibernate) {
+        $("btnHibernate").disabled = true;
+        $("btnHibernate").title = "Disponible après installation";
+        $("hibNote").textContent = "Disponible après installation sur le disque";
+      } else {
+        $("btnHibernate").disabled = false;
+        $("btnHibernate").title = "Enregistrer la session sur le disque et éteindre";
+        $("hibNote").textContent = "Enregistrer la session sur le disque et éteindre";
+      }
+
+      const pre = params.get("action");
+      if (pre && LABELS[pre]) {
+        if (pre === "hibernate" && !canHibernate) {
+          $("confirmTitle").textContent = "Mise en veille prolongée indisponible";
+          $("confirmText").textContent = "Disponible après installation sur le disque. En mode live USB, aucun fichier d'échange permanent n'est présent.";
+          $("btnOkConfirm").style.display = "none";
+          $("btnCancelConfirm").textContent = "Fermer";
+          $("menuView").style.display = "none";
+          $("confirmView").classList.add("show");
+        } else {
+          askConfirm(pre);
+        }
+      }
+    })();
+  </script>
+</body>
+</html>

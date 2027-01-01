@@ -1,0 +1,122 @@
+#!/bin/sh
+# azatoth-correctifs-boot : applique au demarrage les correctifs signes d'Azatoth.
+# Cherche les correctifs (*.tar.gz + signature detachee *.tar.gz.sig) dans :
+#   - <AZATOTH_DATA>/mises-a-jour/
+#   - <support live>/mises-a-jour/ et <support live>/updates/mises-a-jour/
+# Chaque archive est verifiee avec le certificat public Azatoth (openssl) avant d'etre appliquee.
+# Mode live : tout est reapplique a chaque demarrage (la racine est remise a zero).
+# Systeme installe : chaque correctif n'est applique qu'une fois (suivi dans /var/lib/azatoth/correctifs/appliques).
+# Usage : azatoth-correctifs-boot [--boot]   (appele par /etc/rc.local)
+#         azatoth-correctifs-boot --liste    (montre ce qui serait fait, sans rien appliquer)
+PATH=/usr/bin:/usr/sbin:/bin:/sbin
+export PATH
+
+CERT=/usr/share/azatoth/correctifs/azatoth-correctifs.pem
+STATE=/var/lib/azatoth/correctifs
+LOG=/var/log/azatoth-correctifs.log
+PERSIST=/mnt/persist
+DRY=0
+[ "$1" = "--liste" ] && DRY=1
+
+mkdir -p "$STATE" 2>/dev/null
+log() {
+  echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG" 2>/dev/null
+  echo "[correctifs] $*"
+}
+
+if [ "$(id -u)" -ne 0 ]; then
+  echo "Ce programme doit etre lance en root (sudo azatoth-correctifs-boot)." >&2
+  exit 1
+fi
+
+# Mode live ou systeme installe ?
+MODE=installe
+if [ -e /run/initramfs/live ] || grep -qw 'root=live:CDLABEL=VOID_LIVE' /proc/cmdline 2>/dev/null; then
+  MODE=live
+fi
+
+# Monter AZATOTH_DATA si ce n'est pas deja fait (normalement fait par /etc/rc.local)
+if ! grep -q " $PERSIST " /proc/mounts 2>/dev/null; then
+  mkdir -p "$PERSIST"
+  DEV=$(blkid -L AZATOTH_DATA 2>/dev/null || true)
+  if [ -n "$DEV" ]; then
+    mount "$DEV" "$PERSIST" 2>/dev/null || true
+  elif [ -f /run/initramfs/live/azatoth-persist.img ]; then
+    mount -o loop /run/initramfs/live/azatoth-persist.img "$PERSIST" 2>/dev/null || true
+  fi
+fi
+
+DIRS=""
+[ -d "$PERSIST/mises-a-jour" ] && DIRS="$DIRS $PERSIST/mises-a-jour"
+if [ -d /run/initramfs/live ]; then
+  [ -d /run/initramfs/live/mises-a-jour ] && DIRS="$DIRS /run/initramfs/live/mises-a-jour"
+  [ -d /run/initramfs/live/updates/mises-a-jour ] && DIRS="$DIRS /run/initramfs/live/updates/mises-a-jour"
+fi
+
+if [ -z "$DIRS" ]; then
+  log "aucun dossier mises-a-jour trouve (mode $MODE)"
+  exit 0
+fi
+if [ ! -r "$CERT" ]; then
+  log "ERREUR : certificat public $CERT introuvable, aucun correctif applique"
+  exit 1
+fi
+
+PUB=$(mktemp /tmp/azatoth-pub.XXXXXX) || exit 1
+WORK=$(mktemp -d /tmp/azatoth-corr.XXXXXX) || exit 1
+trap 'rm -rf "$PUB" "$WORK"' EXIT INT TERM
+if ! openssl x509 -in "$CERT" -pubkey -noout > "$PUB" 2>/dev/null; then
+  log "ERREUR : certificat public illisible"
+  exit 1
+fi
+
+log "demarrage (mode $MODE), dossiers :$DIRS"
+NB_OK=0; NB_REFUS=0; NB_DEJA=0
+
+# Liste triee par nom de fichier (00 avant 01, etc.)
+for A in $(for d in $DIRS; do ls "$d"/*.tar.gz 2>/dev/null; done | awk -F/ '{print $NF "\t" $0}' | sort | cut -f2); do
+  NOM=$(basename "$A")
+  SIG="$A.sig"
+  if [ ! -f "$SIG" ]; then
+    log "REFUSE $NOM : signature $NOM.sig absente"
+    NB_REFUS=$((NB_REFUS + 1)); continue
+  fi
+  if ! openssl dgst -sha256 -verify "$PUB" -signature "$SIG" "$A" >/dev/null 2>&1; then
+    log "REFUSE $NOM : signature INVALIDE (correctif non applique)"
+    NB_REFUS=$((NB_REFUS + 1)); continue
+  fi
+  SHA=$(sha256sum "$A" | cut -d' ' -f1)
+  if [ "$MODE" = installe ] && grep -qs "^$SHA " "$STATE/appliques"; then
+    NB_DEJA=$((NB_DEJA + 1)); continue
+  fi
+  # Refuser les archives contenant des chemins absolus ou ".."
+  if tar -tzf "$A" 2>/dev/null | grep -Eq '(^/|(^|/)\.\.(/|$))'; then
+    log "REFUSE $NOM : chemins interdits dans l'archive"
+    NB_REFUS=$((NB_REFUS + 1)); continue
+  fi
+  if [ "$DRY" -eq 1 ]; then
+    log "A APPLIQUER $NOM (signature valide)"
+    continue
+  fi
+  rm -rf "$WORK/x"; mkdir -p "$WORK/x"
+  if ! tar -xzf "$A" -C "$WORK/x" 2>/dev/null; then
+    log "ECHEC $NOM : archive illisible"
+    NB_REFUS=$((NB_REFUS + 1)); continue
+  fi
+  APPLY=$(find "$WORK/x" -maxdepth 2 -name apply.sh -type f | head -1)
+  if [ -z "$APPLY" ]; then
+    log "ECHEC $NOM : apply.sh introuvable"
+    NB_REFUS=$((NB_REFUS + 1)); continue
+  fi
+  if (cd "$(dirname "$APPLY")" && sh ./apply.sh) >> "$LOG" 2>&1; then
+    log "APPLIQUE $NOM (signature valide)"
+    [ "$MODE" = installe ] && echo "$SHA $NOM $(date '+%Y-%m-%d %H:%M:%S')" >> "$STATE/appliques"
+    NB_OK=$((NB_OK + 1))
+  else
+    log "ECHEC $NOM : apply.sh a renvoye une erreur"
+    NB_REFUS=$((NB_REFUS + 1))
+  fi
+done
+
+log "termine : $NB_OK applique(s), $NB_DEJA deja applique(s), $NB_REFUS refuse(s)/en echec"
+exit 0

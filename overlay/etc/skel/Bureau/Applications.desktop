@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Applications
+Comment=Toutes les applications enregistrées
+Exec=pcmanfm /home/ia/Projets
+Icon=folder
+Terminal=false

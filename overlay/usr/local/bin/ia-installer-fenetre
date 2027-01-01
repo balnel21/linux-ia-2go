@@ -1,0 +1,2 @@
+#!/bin/sh
+exec xterm -fa "DejaVu Sans Mono" -fs 11 -geometry 100x32 -T "Installer Azatoth 0.1.5 mini" -e sudo /usr/local/bin/ia-installer

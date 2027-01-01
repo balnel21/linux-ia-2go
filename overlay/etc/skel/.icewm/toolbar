@@ -1,0 +1,4 @@
+prog "Lite XL" accessories-text-editor lite-xl /home/ia/Projets
+prog "Traitement de texte" x-office-document /usr/local/bin/azatoth-open-app --url http://127.0.0.1:8765/writer.html --title "Traitement de texte"
+prog "Documents" folder-documents pcmanfm /home/ia/Projets/Documents
+prog "Alimentation" system-shutdown /usr/local/bin/azatoth-open-app --url http://127.0.0.1:8765/power.html --title "Alimentation"
